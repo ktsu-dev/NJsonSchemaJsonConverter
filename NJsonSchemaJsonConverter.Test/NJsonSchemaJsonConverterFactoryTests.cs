@@ -565,6 +565,15 @@ public class NJsonSchemaJsonConverterFactoryTests
 	}
 
 	[TestMethod]
+	public void SerializeRejectsSchemasDeeperThanTheReaderCanLoad()
+	{
+		JsonSerializerOptions deepOptions = new(SerializerOptions) { MaxDepth = 512 };
+		JsonSchema schema = CreateNestedSchema(70);
+
+		_ = Assert.Throws<JsonException>(() => JsonSerializer.Serialize(schema, deepOptions));
+	}
+
+	[TestMethod]
 	public void SerializeShouldStillThrowJsonExceptionForDeeplyNestedSchemaWithDefaultMaxDepth()
 	{
 		JsonSchema schema = CreateNestedSchema(40);
