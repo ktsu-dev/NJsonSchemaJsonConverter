@@ -592,7 +592,8 @@ public class NJsonSchemaJsonConverterFactoryTests
 
 		SchemaContainer? result = JsonSerializer.Deserialize<SchemaContainer>(json, options);
 
-		Assert.IsNotNull(result?.Schema);
+		Assert.IsNotNull(result);
+		Assert.IsNotNull(result.Schema);
 		Assert.AreEqual(JsonObjectType.String, result.Schema.Properties["a"].ActualSchema.Type);
 	}
 
@@ -605,7 +606,8 @@ public class NJsonSchemaJsonConverterFactoryTests
 
 		SchemaContainer? result = JsonSerializer.Deserialize<SchemaContainer>(json, options);
 
-		Assert.IsNotNull(result?.Schema);
+		Assert.IsNotNull(result);
+		Assert.IsNotNull(result.Schema);
 		Assert.IsNotNull(result.Schema.Properties["never"].Not, "false should load as {\"not\":{}}.");
 	}
 
