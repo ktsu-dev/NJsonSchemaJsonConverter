@@ -2,9 +2,12 @@
 
 namespace ktsu.NJsonSchemaJsonConverter;
 
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -92,7 +95,7 @@ public class NJsonSchemaJsonConverterFactory : JsonConverterFactory
 			// escaped schema text is still accepted, so data written in that form keeps loading.
 			string json = reader.TokenType switch
 			{
-				JsonTokenType.StartObject => ReadRawValue(ref reader),
+				JsonTokenType.StartObject => ReadRawValue(ref reader, options.MaxDepth),
 				JsonTokenType.String => reader.GetString()!,
 				_ => throw new JsonException(),
 			};
@@ -330,10 +333,30 @@ public class NJsonSchemaJsonConverterFactory : JsonConverterFactory
 			}
 		}
 
-		private static string ReadRawValue(ref Utf8JsonReader reader)
+		// GetRawText returns the value's original bytes, including any comments and trailing commas
+		// the caller's options let the reader skip. The schema text is parsed again (to escape local
+		// references and rewrite boolean subschemas) with default options, which reject both, so a
+		// value read under such options is rewritten without them first (#132).
+		private static string ReadRawValue(ref Utf8JsonReader reader, int maxDepth)
 		{
+			JsonReaderOptions readerOptions = reader.CurrentState.Options;
 			using JsonDocument document = JsonDocument.ParseValue(ref reader);
-			return document.RootElement.GetRawText();
+			if (readerOptions.CommentHandling is JsonCommentHandling.Disallow && !readerOptions.AllowTrailingCommas)
+			{
+				return document.RootElement.GetRawText();
+			}
+
+			ArrayBufferWriter<byte> buffer = new();
+			using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions
+			{
+				Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+				MaxDepth = maxDepth,
+			}))
+			{
+				document.RootElement.WriteTo(writer);
+			}
+
+			return Encoding.UTF8.GetString(buffer.WrittenSpan);
 		}
 
 		/// <summary>
