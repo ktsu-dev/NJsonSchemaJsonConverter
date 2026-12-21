@@ -122,6 +122,56 @@ public class NJsonSchemaJsonConverterFactoryTests
 	}
 
 	[TestMethod]
+	public void DeserializeShouldLoadNestedBooleanSubschemasInProperties()
+	{
+		JsonSchema? result = JsonSerializer.Deserialize<JsonSchema>("""{"type":"object","properties":{"a":true,"b":false}}""", SerializerOptions);
+
+		Assert.IsNotNull(result);
+		Assert.IsNotNull(result.Properties["a"]);
+		Assert.IsNotNull(result.Properties["b"]);
+		Assert.IsEmpty(result.Properties["a"].Validate("42"));
+		Assert.IsNotEmpty(result.Properties["b"].Validate("42"));
+		Assert.IsEmpty(result.Validate("""{"a":"x"}"""));
+		Assert.IsNotEmpty(result.Validate("""{"a":"x","b":1}"""));
+	}
+
+	[TestMethod]
+	public void DeserializeShouldLoadBooleanItemsSchema()
+	{
+		JsonSchema? accepting = JsonSerializer.Deserialize<JsonSchema>("""{"type":"array","items":true}""", SerializerOptions);
+		JsonSchema? rejecting = JsonSerializer.Deserialize<JsonSchema>("""{"type":"array","items":false}""", SerializerOptions);
+
+		Assert.IsNotNull(accepting);
+		Assert.IsNotNull(rejecting);
+		Assert.IsEmpty(accepting.Validate("""[1,2]"""));
+		Assert.IsNotEmpty(rejecting.Validate("""[1,2]"""));
+	}
+
+	[TestMethod]
+	public void DeserializeShouldLoadNestedBooleanSubschemasInCombinatorsAndDefinitions()
+	{
+		string json = """{"allOf":[true,{"type":"string"}],"definitions":{"never":false},"$ref":"#/definitions/never"}""";
+		JsonSchema? result = JsonSerializer.Deserialize<JsonSchema>(json, SerializerOptions);
+
+		Assert.IsNotNull(result);
+		Assert.IsNotEmpty(result.Validate("\"text\""));
+	}
+
+	[TestMethod]
+	public void DeserializeShouldLoadNestedBooleanSubschemasFromStringToken()
+	{
+		string schemaJson = """{"type":"object","properties":{"a":true,"b":false}}""";
+		string json = JsonSerializer.Serialize(schemaJson);
+		JsonSchema? result = JsonSerializer.Deserialize<JsonSchema>(json, SerializerOptions);
+
+		Assert.IsNotNull(result);
+		Assert.IsNotNull(result.Properties["a"]);
+		Assert.IsNotNull(result.Properties["b"]);
+		Assert.IsEmpty(result.Properties["a"].Validate("42"));
+		Assert.IsNotEmpty(result.Properties["b"].Validate("42"));
+	}
+
+	[TestMethod]
 	public void CanConvertShouldReturnFalseForStringType()
 	{
 		bool result = factory.CanConvert(typeof(string));

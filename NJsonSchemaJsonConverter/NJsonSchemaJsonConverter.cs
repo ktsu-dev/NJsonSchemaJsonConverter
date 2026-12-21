@@ -107,7 +107,7 @@ public class NJsonSchemaJsonConverterFactory : JsonConverterFactory
 				// "~1". Earlier versions of Write left it unescaped, so escape such pointers here,
 				// letting the data they saved load again.
 				T? schema = JsonSchemaSerialization.FromJsonAsync<T>(
-					EscapeLocalReferences(json, options.MaxDepth),
+					EscapeLocalReferences(NormalizeBooleanSubschemas(json, options.MaxDepth), options.MaxDepth),
 					SchemaType.JsonSchema,
 					documentPath: null,
 					schema => new LocalOnlyJsonReferenceResolver(new JsonSchemaAppender(schema, new DefaultTypeNameGenerator())),
@@ -130,6 +130,181 @@ public class NJsonSchemaJsonConverterFactory : JsonConverterFactory
 				// input, so callers that handle JsonException see it and System.Text.Json can add
 				// the path and position.
 				throw new JsonException("Invalid JSON schema.", ex);
+			}
+		}
+
+		// NJsonSchema only accepts a boolean schema at the root. Draft 6+ allows a boolean
+		// wherever a subschema can appear (properties, items, allOf, definitions, ...), so
+		// rewrite those to the equivalent object form before NJsonSchema parses the schema:
+		// true accepts anything ({}), false rejects everything ({"not":{}}).
+		private static string NormalizeBooleanSubschemas(string json, int maxDepth)
+		{
+			if (!json.Contains("true", StringComparison.Ordinal) && !json.Contains("false", StringComparison.Ordinal))
+			{
+				return json;
+			}
+
+			JsonNode? root;
+			try
+			{
+				root = JsonNode.Parse(json, nodeOptions: null, new JsonDocumentOptions { MaxDepth = maxDepth });
+			}
+			catch (JsonException)
+			{
+				return json;
+			}
+
+			if (root is null)
+			{
+				return json;
+			}
+
+			bool changed = false;
+			root = NormalizeSchemaNode(root, ref changed);
+			return changed ? root!.ToJsonString() : json;
+		}
+
+		private static readonly string[] SchemaMapKeywords =
+		[
+			"properties", "patternProperties", "definitions", "$defs", "dependentSchemas",
+		];
+
+		private static readonly string[] SingleSchemaKeywords =
+		[
+			"additionalProperties", "additionalItems", "contains", "propertyNames",
+			"if", "then", "else", "not", "unevaluatedItems", "unevaluatedProperties", "contentSchema",
+		];
+
+		private static readonly string[] SchemaArrayKeywords =
+		[
+			"allOf", "anyOf", "oneOf", "prefixItems",
+		];
+
+		private static JsonNode? NormalizeSchemaNode(JsonNode? node, ref bool changed)
+		{
+			if (node is JsonValue value && value.TryGetValue(out bool accepts))
+			{
+				changed = true;
+				return accepts
+					? []
+					: new JsonObject { ["not"] = new JsonObject() };
+			}
+
+			if (node is not JsonObject jsonObject)
+			{
+				return node;
+			}
+
+			foreach (string keyword in SchemaMapKeywords)
+			{
+				NormalizeSchemaMap(jsonObject, keyword, ref changed);
+			}
+
+			NormalizeDependencies(jsonObject, ref changed);
+
+			foreach (string keyword in SingleSchemaKeywords)
+			{
+				NormalizeSchemaProperty(jsonObject, keyword, ref changed);
+			}
+
+			NormalizeItems(jsonObject, ref changed);
+
+			foreach (string keyword in SchemaArrayKeywords)
+			{
+				NormalizeSchemaArrayProperty(jsonObject, keyword, ref changed);
+			}
+
+			return jsonObject;
+		}
+
+		private static void NormalizeSchemaMap(JsonObject jsonObject, string keyword, ref bool changed)
+		{
+			if (!jsonObject.TryGetPropertyValue(keyword, out JsonNode? mapNode) || mapNode is not JsonObject map)
+			{
+				return;
+			}
+
+			foreach (KeyValuePair<string, JsonNode?> property in map.ToList())
+			{
+				NormalizeMapEntry(map, property, ref changed);
+			}
+		}
+
+		private static void NormalizeDependencies(JsonObject jsonObject, ref bool changed)
+		{
+			if (!jsonObject.TryGetPropertyValue("dependencies", out JsonNode? dependenciesNode) || dependenciesNode is not JsonObject dependencies)
+			{
+				return;
+			}
+
+			foreach (KeyValuePair<string, JsonNode?> property in dependencies.ToList())
+			{
+				if (property.Value is not JsonArray)
+				{
+					NormalizeMapEntry(dependencies, property, ref changed);
+				}
+			}
+		}
+
+		private static void NormalizeMapEntry(JsonObject map, KeyValuePair<string, JsonNode?> property, ref bool changed)
+		{
+			JsonNode? normalized = NormalizeSchemaNode(property.Value, ref changed);
+			if (!ReferenceEquals(normalized, property.Value))
+			{
+				map[property.Key] = normalized;
+			}
+		}
+
+		private static void NormalizeSchemaProperty(JsonObject jsonObject, string keyword, ref bool changed)
+		{
+			if (jsonObject.TryGetPropertyValue(keyword, out JsonNode? schemaNode))
+			{
+				JsonNode? normalized = NormalizeSchemaNode(schemaNode, ref changed);
+				if (!ReferenceEquals(normalized, schemaNode))
+				{
+					jsonObject[keyword] = normalized;
+				}
+			}
+		}
+
+		private static void NormalizeItems(JsonObject jsonObject, ref bool changed)
+		{
+			if (!jsonObject.TryGetPropertyValue("items", out JsonNode? itemsNode))
+			{
+				return;
+			}
+
+			if (itemsNode is JsonArray items)
+			{
+				NormalizeSchemaArray(items, ref changed);
+				return;
+			}
+
+			JsonNode? normalized = NormalizeSchemaNode(itemsNode, ref changed);
+			if (!ReferenceEquals(normalized, itemsNode))
+			{
+				jsonObject["items"] = normalized;
+			}
+		}
+
+		private static void NormalizeSchemaArrayProperty(JsonObject jsonObject, string keyword, ref bool changed)
+		{
+			if (jsonObject.TryGetPropertyValue(keyword, out JsonNode? arrayNode) && arrayNode is JsonArray array)
+			{
+				NormalizeSchemaArray(array, ref changed);
+			}
+		}
+
+		private static void NormalizeSchemaArray(JsonArray array, ref bool changed)
+		{
+			for (int i = 0; i < array.Count; i++)
+			{
+				JsonNode? original = array[i];
+				JsonNode? normalized = NormalizeSchemaNode(original, ref changed);
+				if (!ReferenceEquals(normalized, original))
+				{
+					array[i] = normalized;
+				}
 			}
 		}
 
