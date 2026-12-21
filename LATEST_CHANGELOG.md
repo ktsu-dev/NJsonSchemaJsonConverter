@@ -1,6 +1,6 @@
-## v1.0.59 (patch)
+## v1.0.60 (patch)
 
-Changes since v1.0.58:
+Changes since v1.0.59:
 
-- Reject schemas deeper than the converter can read ([@ImmortalWhiteIsBack](https://github.com/ImmortalWhiteIsBack))
+- fix: load boolean subschemas nested in JSON schemas (Beehtrix)
 
