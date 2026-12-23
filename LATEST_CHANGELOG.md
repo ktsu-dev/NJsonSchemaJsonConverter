@@ -1,6 +1,6 @@
-## v1.0.60 (patch)
+## v1.0.61-pre.1 (prerelease)
 
-Changes since v1.0.59:
+Changes since v1.0.60:
 
-- fix: load boolean subschemas nested in JSON schemas (Beehtrix)
+- Bump Polyfill from 12.0.0 to 12.1.0 (dependabot[bot])
 
