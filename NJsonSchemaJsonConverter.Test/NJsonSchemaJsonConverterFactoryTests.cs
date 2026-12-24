@@ -24,6 +24,22 @@ public class NJsonSchemaJsonConverterFactoryTests
 		WriteIndented = true,
 	};
 
+	private static readonly JsonSerializerOptions CommentSkippingSerializerOptions = new(SerializerOptions)
+	{
+		ReadCommentHandling = JsonCommentHandling.Skip,
+	};
+
+	private static readonly JsonSerializerOptions TrailingCommaSerializerOptions = new(SerializerOptions)
+	{
+		AllowTrailingCommas = true,
+	};
+
+	private static readonly JsonSerializerOptions LenientSerializerOptions = new(SerializerOptions)
+	{
+		ReadCommentHandling = JsonCommentHandling.Skip,
+		AllowTrailingCommas = true,
+	};
+
 	private readonly NJsonSchemaJsonConverterFactory factory = new();
 
 	[TestMethod]
@@ -556,6 +572,43 @@ public class NJsonSchemaJsonConverterFactoryTests
 
 		Assert.IsNotNull(result);
 		Assert.AreEqual(JsonObjectType.Integer, result.Properties["item"].ActualSchema.Type);
+	}
+
+	[TestMethod]
+	[DataRow("""{"Schema": {"type":"object", /* c */ "definitions":{"A":{"type":"string"}}, "properties":{"a":{"$ref":"#/definitions/A"}}}}""", true, false)]
+	[DataRow("{\"Schema\": {\"type\":\"object\", // c\n\"definitions\":{\"A\":{\"type\":\"string\"}}, \"properties\":{\"a\":{\"$ref\":\"#/definitions/A\"}}}}", true, false)]
+	[DataRow("""{"Schema": {"definitions":{"A":{"type":"string"},},"properties":{"a":{"$ref":"#/definitions/A"}}}}""", false, true)]
+	[DataRow("""{"Schema": {/* c */ "definitions":{"A":{"type":"string"},},"properties":{"a":{"$ref":"#/definitions/A"},},},}""", true, true)]
+	public void DeserializeShouldResolveReferenceInSchemaWithCommentsOrTrailingCommas(string json, bool skipComments, bool allowTrailingCommas)
+	{
+		// The inline schema's raw text kept the comments and trailing commas the serializer's reader
+		// skipped, so re-parsing it to escape local references threw (#132).
+		JsonSerializerOptions options = (skipComments, allowTrailingCommas) switch
+		{
+			(true, false) => CommentSkippingSerializerOptions,
+			(false, true) => TrailingCommaSerializerOptions,
+			_ => LenientSerializerOptions,
+		};
+
+		SchemaContainer? result = JsonSerializer.Deserialize<SchemaContainer>(json, options);
+
+		Assert.IsNotNull(result);
+		Assert.IsNotNull(result.Schema);
+		Assert.AreEqual(JsonObjectType.String, result.Schema.Properties["a"].ActualSchema.Type);
+	}
+
+	[TestMethod]
+	public void DeserializeShouldNormalizeBooleanSubschemaInSchemaWithComments()
+	{
+		// The boolean-subschema rewrite parses the text too, and gave up silently on a comment.
+		JsonSerializerOptions options = CommentSkippingSerializerOptions;
+		const string json = """{"Schema": {/* c */ "properties":{"never":false}}}""";
+
+		SchemaContainer? result = JsonSerializer.Deserialize<SchemaContainer>(json, options);
+
+		Assert.IsNotNull(result);
+		Assert.IsNotNull(result.Schema);
+		Assert.IsNotNull(result.Schema.Properties["never"].Not, "false should load as {\"not\":{}}.");
 	}
 
 	[TestMethod]
