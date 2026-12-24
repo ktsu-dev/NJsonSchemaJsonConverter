@@ -29,7 +29,7 @@ The library consists of a single source file with two classes:
 
 - **NJsonSchemaJsonConverter\<T\>** (nested private class) - A `JsonConverter<T>` that:
   - **Read**: Expects JSON strings containing schema JSON, parses via `JsonSchema.FromJsonAsync()`
-  - **Write**: Outputs the schema's JSON representation via `JsonSchema.ToJson()`
+  - **Write**: Outputs the schema's JSON representation via `JsonSchemaSerialization.ToJson`, not `JsonSchema.ToJson()`, which mutates `SchemaVersion` while it runs (#116)
 
 ## Dependencies
 
@@ -70,7 +70,8 @@ built but never run.
 - The converter expects schema JSON as a **string value** when reading, not an embedded JSON
   object. `Read` checks `reader.TokenType == JsonTokenType.String` and throws `JsonException`
   otherwise; `DeserializeShouldThrowJsonExceptionForNonStringToken` pins that.
-- `Write` parses `ToJson()` into a `JsonDocument` and writes it through the writer, so the schema
+- `Write` parses the serialized schema into a `JsonDocument`, adds `"$schema": draft-04` first when
+  the schema has none (what `JsonSchema.ToJson()` writes), and writes it through the writer, so the schema
   is emitted **inline** as JSON rather than as an escaped string, and follows the writer's
   `Indented` setting (compact by default, so JSON Lines output stays on one line) — the two directions are deliberately asymmetric. Reading back
   output produced by this converter therefore requires the schema to have been re-encoded as a

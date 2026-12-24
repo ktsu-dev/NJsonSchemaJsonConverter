@@ -105,7 +105,7 @@ services.AddSingleton(new JsonSerializerOptions
 
 The converter handles `JsonSchema` serialization in two directions:
 
-- **Writing**: Calls `JsonSchema.ToJson()` to produce the schema's JSON representation and writes it inline using `WriteRawValue`
+- **Writing**: Serializes the schema with NJsonSchema's serializer and writes it inline through the `Utf8JsonWriter`, adding `"$schema": draft-04` when the schema sets none, as `JsonSchema.ToJson()` does. Writing never modifies the schema, so one schema can be written from several threads at once
 - **Reading**: Reads the JSON token as a string and parses it using `JsonSchema.FromJsonAsync()` to reconstruct the schema object
 
 The factory uses reflection to create type-specific generic converter instances, supporting `JsonSchema` and any subclass.
