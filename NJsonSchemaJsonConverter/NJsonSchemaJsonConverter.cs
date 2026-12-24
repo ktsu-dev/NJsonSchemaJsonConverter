@@ -372,7 +372,7 @@ public class NJsonSchemaJsonConverterFactory : JsonConverterFactory
 #pragma warning restore KTSU0003
 			Ensure.NotNull(writer);
 
-			// NJsonSchema's ToJson always indents, so writing its text raw would split a compact
+			// NJsonSchema's own ToJson always indents, so writing its text raw would split a compact
 			// document (JSON Lines, log lines) across lines, and in an indented one would restart
 			// the schema at column 0. Re-emit it through the writer so it follows the writer's
 			// own formatting. Parse at the caller's MaxDepth (0 means the default of 64), capped at the
@@ -383,12 +383,37 @@ public class NJsonSchemaJsonConverterFactory : JsonConverterFactory
 			// ToJson writes a $ref to a definition named "Foo/Bar" as "#/definitions/Foo/Bar", which
 			// reads as a path through "Foo" to "Bar". Escape it as JSON Pointer requires, so the
 			// schema can be read back.
+			//
+			// The schema is serialized without JsonSchema.ToJson, which sets SchemaVersion to draft-04 on
+			// the caller's instance while it runs and puts the old value back afterwards. Two threads
+			// writing one shared schema raced on that field, losing "$schema" from one output and leaving
+			// the schema changed. ToJson's "$schema" is added here instead: draft-04 when the schema sets
+			// none, written first as ToJson writes it.
 			const int schemaReaderMaxDepth = 128;
 			int maxDepth = Math.Min(options.MaxDepth, schemaReaderMaxDepth);
 			JsonDocumentOptions documentOptions = new() { MaxDepth = maxDepth };
 			using JsonDocument document = JsonDocument.Parse(EscapeLocalReferences(ToJson((JsonSchema)(object)value), maxDepth), documentOptions);
-			document.WriteTo(writer);
+			JsonElement root = document.RootElement;
+			if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty(SchemaVersionProperty, out _))
+			{
+				root.WriteTo(writer);
+				return;
+			}
+
+			writer.WriteStartObject();
+			writer.WriteString(SchemaVersionProperty, DefaultSchemaVersion);
+			foreach (JsonProperty property in root.EnumerateObject())
+			{
+				property.WriteTo(writer);
+			}
+
+			writer.WriteEndObject();
 		}
+
+		private const string SchemaVersionProperty = "$schema";
+
+		// The "$schema" JsonSchema.ToJson writes for a schema whose SchemaVersion is null.
+		private const string DefaultSchemaVersion = "http://json-schema.org/draft-04/schema#";
 
 		// Rewrites each local "$ref" in a schema document that doesn't resolve as a JSON Pointer
 		// (RFC 6901) but does once some of its '/' separators are read as part of a key, as they are
@@ -539,7 +564,8 @@ public class NJsonSchemaJsonConverterFactory : JsonConverterFactory
 		{
 			try
 			{
-				return schema.ToJson();
+				// formatting: default is Newtonsoft's Formatting.None; the writer applies its own formatting.
+				return JsonSchemaSerialization.ToJson(schema, SchemaType.JsonSchema, ContractResolver, formatting: default);
 			}
 			catch (InvalidOperationException ex)
 			{
