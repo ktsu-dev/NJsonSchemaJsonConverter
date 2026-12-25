@@ -1,8 +1,6 @@
-## v1.0.61 (patch)
+## v1.0.62-pre.1 (prerelease)
 
-Changes since v1.0.60:
+Changes since v1.0.61:
 
-- Write a schema without changing its SchemaVersion, so threads can share it [patch] (Claude)
-- Assert the deserialized container before its schema in the #132 tests (Claude)
-- Load a $ref-bearing inline schema read with comments or trailing commas [patch] (Claude)
+- Bump the ktsu group with 9 updates (dependabot[bot])
 
